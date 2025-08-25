@@ -1,0 +1,408 @@
+// prisma/schema.prisma
+// Ortakya Social Media Platform Database Schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ========================================
+// USER MODEL - Kullanıcı Sistemi
+// ========================================
+
+model User {
+  id        String   @id @default(cuid())
+  email     String   @unique
+  username  String   @unique
+  name      String
+  bio       String?
+  avatar    String?
+  verified  Boolean  @default(false)
+  
+  // Authentication
+  password     String?
+  emailVerified DateTime?
+  
+  // Profile Information
+  location     String?
+  website      String?
+  birthDate    DateTime?
+  joinedAt     DateTime @default(now())
+  
+  // Privacy Settings
+  isPrivate    Boolean @default(false)
+  isOnline     Boolean @default(false)
+  lastSeen     DateTime @default(now())
+  
+  // Social Media Features
+  posts        Post[]
+  likes        Like[]
+  comments     Comment[]
+  shares       Share[]
+  
+  // Follow System (Ortakya özel)
+  following    Follow[] @relation("Follower")
+  followers    Follow[] @relation("Following")
+  
+  // Ortak System (Unique Ortakya Feature)
+  ortakRequests     OrtakRequest[] @relation("OrtakRequester")
+  ortakReceived     OrtakRequest[] @relation("OrtakReceiver") 
+  ortakships        Ortakship[]
+  
+  // Chat System
+  sentMessages      Message[] @relation("MessageSender")
+  receivedMessages  Message[] @relation("MessageReceiver")
+  chatRooms         ChatRoomMember[]
+  
+  // Notifications
+  notifications     Notification[]
+  
+  // Settings
+  settings          UserSettings?
+  
+  @@map("users")
+}
+
+// ========================================
+// POST MODEL - İçerik Sistemi  
+// ========================================
+
+model Post {
+  id          String   @id @default(cuid())
+  content     String
+  imageUrls   String[] // Multiple images
+  videoUrl    String?
+  location    String?
+  
+  // Metadata
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  isEdited    Boolean  @default(false)
+  
+  // Relations
+  authorId    String
+  author      User     @relation(fields: [authorId], references: [id], onDelete: Cascade)
+  
+  // Engagement
+  likes       Like[]
+  comments    Comment[]
+  shares      Share[]
+  hashtags    HashtagPost[]
+  
+  // Engagement Counters (for performance)
+  likesCount    Int @default(0)
+  commentsCount Int @default(0)
+  sharesCount   Int @default(0)
+  viewsCount    Int @default(0)
+  
+  // Privacy & Settings
+  isPublic      Boolean @default(true)
+  allowComments Boolean @default(true)
+  isPinned      Boolean @default(false)
+  
+  @@map("posts")
+}
+
+// ========================================
+// ENGAGEMENT MODELS - Etkileşim
+// ========================================
+
+model Like {
+  id       String @id @default(cuid())
+  userId   String
+  postId   String
+  
+  user     User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  post     Post @relation(fields: [postId], references: [id], onDelete: Cascade)
+  
+  createdAt DateTime @default(now())
+  
+  @@unique([userId, postId])
+  @@map("likes")
+}
+
+model Comment {
+  id        String @id @default(cuid())
+  content   String
+  imageUrl  String? // Comment'te resim
+  
+  // Relations
+  userId    String
+  postId    String
+  parentId  String? // Reply system
+  
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  post      Post     @relation(fields: [postId], references: [id], onDelete: Cascade)
+  parent    Comment? @relation("CommentReplies", fields: [parentId], references: [id])
+  replies   Comment[] @relation("CommentReplies")
+  
+  // Engagement
+  likesCount Int @default(0)
+  
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  
+  @@map("comments")
+}
+
+model Share {
+  id        String @id @default(cuid())
+  userId    String
+  postId    String
+  caption   String? // Share ederken yorum
+  
+  user      User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  post      Post @relation(fields: [postId], references: [id], onDelete: Cascade)
+  
+  createdAt DateTime @default(now())
+  
+  @@unique([userId, postId])
+  @@map("shares")
+}
+
+// ========================================
+// FOLLOW SYSTEM - Takip Sistemi
+// ========================================
+
+model Follow {
+  id          String @id @default(cuid())
+  followerId  String
+  followingId String
+  
+  follower    User @relation("Follower", fields: [followerId], references: [id], onDelete: Cascade)
+  following   User @relation("Following", fields: [followingId], references: [id], onDelete: Cascade)
+  
+  createdAt   DateTime @default(now())
+  
+  @@unique([followerId, followingId])
+  @@map("follows")
+}
+
+// ========================================
+// ORTAK SYSTEM - Ortakya Özel Özellik
+// ========================================
+
+model OrtakRequest {
+  id          String @id @default(cuid())
+  requesterId String
+  receiverId  String
+  message     String?
+  status      OrtakStatus @default(PENDING)
+  
+  requester   User @relation("OrtakRequester", fields: [requesterId], references: [id], onDelete: Cascade)
+  receiver    User @relation("OrtakReceiver", fields: [receiverId], references: [id], onDelete: Cascade)
+  
+  createdAt   DateTime @default(now())
+  respondedAt DateTime?
+  
+  @@unique([requesterId, receiverId])
+  @@map("ortak_requests")
+}
+
+model Ortakship {
+  id        String @id @default(cuid())
+  userId1   String
+  userId2   String
+  
+  user1     User @relation(fields: [userId1], references: [id], onDelete: Cascade)
+  user2     User @relation(fields: [userId2], references: [id], onDelete: Cascade)
+  
+  createdAt DateTime @default(now())
+  
+  @@unique([userId1, userId2])
+  @@map("ortakships")
+}
+
+enum OrtakStatus {
+  PENDING
+  ACCEPTED
+  DECLINED
+  CANCELLED
+}
+
+// ========================================
+// HASHTAG SYSTEM - Hashtag Sistemi
+// ========================================
+
+model Hashtag {
+  id        String @id @default(cuid())
+  name      String @unique
+  count     Int    @default(0)
+  trending  Boolean @default(false)
+  
+  posts     HashtagPost[]
+  
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  
+  @@map("hashtags")
+}
+
+model HashtagPost {
+  id        String @id @default(cuid())
+  hashtagId String
+  postId    String
+  
+  hashtag   Hashtag @relation(fields: [hashtagId], references: [id], onDelete: Cascade)
+  post      Post    @relation(fields: [postId], references: [id], onDelete: Cascade)
+  
+  @@unique([hashtagId, postId])
+  @@map("hashtag_posts")
+}
+
+// ========================================
+// CHAT SYSTEM - Mesajlaşma Sistemi
+// ========================================
+
+model ChatRoom {
+  id          String @id @default(cuid())
+  name        String?
+  description String?
+  isGroup     Boolean @default(false)
+  avatar      String?
+  
+  members     ChatRoomMember[]
+  messages    Message[]
+  
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  
+  @@map("chat_rooms")
+}
+
+model ChatRoomMember {
+  id         String @id @default(cuid())
+  userId     String
+  chatRoomId String
+  role       ChatRole @default(MEMBER)
+  
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  chatRoom   ChatRoom @relation(fields: [chatRoomId], references: [id], onDelete: Cascade)
+  
+  joinedAt   DateTime @default(now())
+  lastSeen   DateTime @default(now())
+  
+  @@unique([userId, chatRoomId])
+  @@map("chat_room_members")
+}
+
+model Message {
+  id           String @id @default(cuid())
+  content      String?
+  imageUrl     String?
+  fileUrl      String?
+  messageType  MessageType @default(TEXT)
+  
+  senderId     String
+  receiverId   String?
+  chatRoomId   String?
+  
+  sender       User      @relation("MessageSender", fields: [senderId], references: [id], onDelete: Cascade)
+  receiver     User?     @relation("MessageReceiver", fields: [receiverId], references: [id])
+  chatRoom     ChatRoom? @relation(fields: [chatRoomId], references: [id])
+  
+  isRead       Boolean   @default(false)
+  readAt       DateTime?
+  
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+  
+  @@map("messages")
+}
+
+enum ChatRole {
+  ADMINdd
+  MODERATOR
+  MEMBER
+}
+
+enum MessageType {
+  TEXT
+  IMAGE
+  FILE
+  AUDIO
+  VIDEO
+}
+
+// ========================================
+// NOTIFICATION SYSTEM - Bildirim Sistemi
+// ========================================
+
+model Notification {
+  id        String @id @default(cuid())
+  userId    String
+  type      NotificationType
+  title     String
+  content   String
+  data      Json? // Ek data
+  
+  user      User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  isRead    Boolean  @default(false)
+  readAt    DateTime?
+  createdAt DateTime @default(now())
+  
+  @@map("notifications")
+}
+
+enum NotificationType {
+  LIKE
+  COMMENT
+  FOLLOW
+  ORTAK_REQUEST
+  ORTAK_ACCEPTED
+  MESSAGE
+  MENTION
+  SYSTEM
+}
+
+// ========================================
+// USER SETTINGS - Kullanıcı Ayarları
+// ========================================
+
+model UserSettings {
+  id                    String @id @default(cuid())
+  userId                String @unique
+  
+  // Privacy Settings
+  profileVisibility     Visibility @default(PUBLIC)
+  postsVisibility       Visibility @default(PUBLIC)
+  allowDirectMessages   Boolean    @default(true)
+  allowOrtakRequests    Boolean    @default(true)
+  
+  // Notification Settings
+  emailNotifications    Boolean    @default(true)
+  pushNotifications     Boolean    @default(true)
+  likeNotifications     Boolean    @default(true)
+  commentNotifications  Boolean    @default(true)
+  followNotifications   Boolean    @default(true)
+  ortakNotifications    Boolean    @default(true)
+  
+  // App Settings
+  theme                 Theme      @default(LIGHT)
+  language              String     @default("tr")
+  
+  user                  User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  createdAt             DateTime   @default(now())
+  updatedAt             DateTime   @updatedAt
+  
+  @@map("user_settings")
+}
+
+enum Visibility {
+  PUBLIC
+  FOLLOWERS
+  ORTAKS
+  PRIVATE
+}
+
+enum Theme {
+  LIGHT
+  DARK
+  SYSTEM
+}
